@@ -17,10 +17,23 @@ namespace Asfixia.Unity
 
         void Update()
         {
-            if (_player == null) return;
-
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
+
+            if (keyboard.rKey.wasPressedThisFrame)
+            {
+                _gameManager.RestartGame();
+                return;
+            }
+
+            if (_player == null) return;
+
+            if (keyboard.spaceKey.wasPressedThisFrame)
+            {
+                _player.SetIntention(Intention.Wait);
+                _gameManager.ExecuteTick();
+                return;
+            }
 
             int dx = 0, dy = 0;
 

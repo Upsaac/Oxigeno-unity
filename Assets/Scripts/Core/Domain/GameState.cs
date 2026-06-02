@@ -10,6 +10,8 @@ namespace Asfixia.Core.Domain
         public List<Agent> Agents { get; }
         public int GlobalOxygen { get; set; }
         public int Tick { get; set; }
+        public int Round { get; set; }
+        public List<TickEvent> LastTickEvents { get; } = new List<TickEvent>();
 
         public int CenterX => Width / 2;
         public int CenterY => Height / 2;
@@ -20,6 +22,7 @@ namespace Asfixia.Core.Domain
             Height = height;
             GlobalOxygen = initialOxygen;
             Tick = 0;
+            Round = 1;
             Agents = new List<Agent>();
 
             Grid = new Cell[width, height];
