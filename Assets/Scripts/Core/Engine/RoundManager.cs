@@ -4,7 +4,7 @@ namespace Asfixia.Core.Engine
 {
     public static class RoundManager
     {
-        private static readonly int[] RegenTable = { 40, 30, 20, 15, 0 };
+        private static readonly int[] RegenTable = { 40, 60, 60, 35, 0 };
 
         public static int GetRegeneration(int round)
         {
