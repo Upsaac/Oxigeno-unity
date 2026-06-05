@@ -14,6 +14,7 @@ namespace Asfixia.Unity
         public TextMeshProUGUI tickText;
         public TextMeshProUGUI roundText;
         public TextMeshProUGUI blockText;
+        public TextMeshProUGUI teleportText;
         public GameObject endPanel;
         public TextMeshProUGUI endText;
 
@@ -33,6 +34,8 @@ namespace Asfixia.Unity
                 thresholdText.text = $"Centro necesita: {TickEngine.CenterClaimThreshold} O2";
             if (blockText != null)
                 blockText.text = "";
+            if (teleportText != null)
+                teleportText.text = "";
         }
 
         public void Refresh(GameState state)
@@ -43,6 +46,20 @@ namespace Asfixia.Unity
                 tickText.text = $"Tick: {state.Tick}";
             if (roundText != null)
                 roundText.text = $"Ronda: {state.Round}";
+
+            if (teleportText != null)
+            {
+                foreach (var agent in state.Agents)
+                {
+                    if (agent is PlayerAgent pa)
+                    {
+                        teleportText.text = pa.TeleportAvailable
+                            ? "Teletransporte: disponible [T]"
+                            : "Teletransporte: gastado";
+                        break;
+                    }
+                }
+            }
 
             foreach (var evt in state.LastTickEvents)
             {
@@ -63,8 +80,7 @@ namespace Asfixia.Unity
             if (endPanel != null) endPanel.SetActive(true);
             if (endText == null) return;
 
-            string ganador = winner == null ? "Desconocido" :
-                             winner is PlayerAgent ? "Jugador" : $"Peon {winner.Id}";
+            string ganador = winner == null ? "Desconocido" : GetAgentName(winner);
 
             int nextRegen = RoundManager.GetRegeneration(state.Round);
             string regenInfo = nextRegen > 0
@@ -142,10 +158,7 @@ namespace Asfixia.Unity
 
             var sb = new System.Text.StringBuilder("Marcador:\n");
             foreach (var agent in agents)
-            {
-                string nombre = agent is PlayerAgent ? "Jugador" : $"Peon {agent.Id}";
-                sb.AppendLine($"  {nombre}: {agent.RoundWins} rondas");
-            }
+                sb.AppendLine($"  {GetAgentName(agent)}: {agent.RoundWins} rondas");
             return sb.ToString();
         }
 
@@ -162,11 +175,22 @@ namespace Asfixia.Unity
             for (int i = 0; i < agents.Count; i++)
             {
                 var agent = agents[i];
-                string nombre = agent is PlayerAgent ? "Jugador" : $"Peon {agent.Id}";
                 string marca = i == 0 ? " *" : "";
-                sb.AppendLine($"  {nombre}: {agent.RoundWins} rondas | {agent.OxygenConsumed} O2{marca}");
+                sb.AppendLine($"  {GetAgentName(agent)}: {agent.RoundWins} rondas | {agent.OxygenConsumed} O2{marca}");
             }
             return sb.ToString();
+        }
+
+        private static string GetAgentName(Agent agent)
+        {
+            return agent.Type switch
+            {
+                AgentType.Player => "Jugador",
+                AgentType.Knight => "Caballo",
+                AgentType.Bishop => "Alfil",
+                AgentType.Queen  => "Reina",
+                _                => $"Peon {agent.Id}"
+            };
         }
     }
 }

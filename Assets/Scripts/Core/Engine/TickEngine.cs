@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Asfixia.Core.Domain;
 
@@ -9,6 +10,7 @@ namespace Asfixia.Core.Engine
     {
         private const int OxygenCostAlive = 1;
         private const int OxygenCostBurnt = 3;
+        private const int TeleportCost = 2;
         public const int CenterClaimThreshold = 20;
 
         public TickResult Execute(GameState state)
@@ -20,19 +22,30 @@ namespace Asfixia.Core.Engine
             foreach (var agent in state.Agents)
                 intentions[agent] = agent.DecideIntention(state);
 
-            // Validar que los movimientos sean dentro del tablero; inválidos -> Wait
+            // Validar intenciones de Move: dentro del tablero y no pared
             foreach (var agent in state.Agents)
             {
                 var intent = intentions[agent];
-                if (intent.Type == IntentionType.Move && !state.IsInBounds(intent.TargetX, intent.TargetY))
-                    intentions[agent] = Intention.Wait;
+                if (intent.Type == IntentionType.Move)
+                {
+                    if (!state.IsInBounds(intent.TargetX, intent.TargetY) ||
+                        state.GetCell(intent.TargetX, intent.TargetY).IsWall)
+                        intentions[agent] = Intention.Wait;
+                }
+                // Validar Teleport
+                else if (intent.Type == IntentionType.Teleport)
+                {
+                    if (!IsTeleportValid(state, agent, intent.TargetX, intent.TargetY))
+                        intentions[agent] = Intention.Wait;
+                }
             }
 
             // Fase 2: resolución
             var targets = new Dictionary<(int, int), List<Agent>>();
             foreach (var kv in intentions)
             {
-                if (kv.Value.Type != IntentionType.Move) continue;
+                var t = kv.Value.Type;
+                if (t != IntentionType.Move && t != IntentionType.Teleport) continue;
                 var key = (kv.Value.TargetX, kv.Value.TargetY);
                 if (!targets.ContainsKey(key)) targets[key] = new List<Agent>();
                 targets[key].Add(kv.Key);
@@ -41,11 +54,12 @@ namespace Asfixia.Core.Engine
             var occupiedByStatic = new HashSet<(int, int)>();
             foreach (var agent in state.Agents)
             {
-                if (intentions[agent].Type != IntentionType.Move)
+                if (intentions[agent].Type != IntentionType.Move &&
+                    intentions[agent].Type != IntentionType.Teleport)
                     occupiedByStatic.Add((agent.X, agent.Y));
             }
 
-            // Pasada A — choque de exactamente 2 agentes en celda libre: rebote bidireccional
+            // Pasada A — choque de exactamente 2 agentes en celda libre con Move: rebote bidireccional
             var processedInCollision = new HashSet<Agent>();
             foreach (var kv in targets)
             {
@@ -55,8 +69,11 @@ namespace Asfixia.Core.Engine
                 if (agentsAtTarget.Count != 2) continue;
                 if (occupiedByStatic.Contains(target)) continue;
 
+                // Solo aplica para agentes con Move (no Teleport)
                 var agentA = agentsAtTarget[0];
                 var agentB = agentsAtTarget[1];
+                if (intentions[agentA].Type != IntentionType.Move ||
+                    intentions[agentB].Type != IntentionType.Move) continue;
 
                 ConsumeOxygenCollision(state, agentA, agentB, target.Item1, target.Item2);
                 ApplyBounce(state, agentA, intentions[agentA], occupiedByStatic);
@@ -66,13 +83,13 @@ namespace Asfixia.Core.Engine
                 processedInCollision.Add(agentB);
             }
 
-            // Pasada B — todos los demás con MOVE: regla original
+            // Pasada B — todos los demás con Move o Teleport
             foreach (var agent in state.Agents)
             {
                 if (processedInCollision.Contains(agent)) continue;
 
                 var intention = intentions[agent];
-                if (intention.Type != IntentionType.Move) continue;
+                if (intention.Type != IntentionType.Move && intention.Type != IntentionType.Teleport) continue;
 
                 var target = (intention.TargetX, intention.TargetY);
                 bool conflict = targets[target].Count > 1;
@@ -80,18 +97,28 @@ namespace Asfixia.Core.Engine
 
                 if (conflict || blockedByAgent)
                 {
-                    ConsumeOxygen(state, agent, intention.TargetX, intention.TargetY);
+                    if (intention.Type == IntentionType.Move)
+                        ConsumeOxygen(state, agent, intention.TargetX, intention.TargetY);
+                    // Teleport bloqueado: no se gasta la habilidad, no hay costo
                     state.LastTickEvents.Add(new TickEvent(TickEventType.BlockedSelfStay, agent.Id));
                 }
                 else
                 {
-                    ConsumeOxygen(state, agent, intention.TargetX, intention.TargetY);
+                    if (intention.Type == IntentionType.Teleport)
+                    {
+                        ConsumeTeleport(state, agent, intention.TargetX, intention.TargetY);
+                        if (agent is PlayerAgent pa) pa.UseTeleport();
+                    }
+                    else
+                    {
+                        ConsumeOxygen(state, agent, intention.TargetX, intention.TargetY);
+                    }
                     agent.X = intention.TargetX;
                     agent.Y = intention.TargetY;
                 }
             }
 
-            // Respiración basal: el jugador paga 1 O_global por hacer WAIT (no afecta eficiencia personal)
+            // Respiración basal: el jugador paga 1 O_global por hacer WAIT
             foreach (var agent in state.Agents)
             {
                 if (intentions[agent].Type != IntentionType.Wait) continue;
@@ -104,7 +131,7 @@ namespace Asfixia.Core.Engine
 
             state.Tick++;
 
-            // Fase 3: limpieza y comprobación de fin de ronda
+            // Fase 3: comprobación de fin de ronda
             if (state.GlobalOxygen <= 0)
                 return TickResult.CollapseByOxygen;
 
@@ -122,6 +149,17 @@ namespace Asfixia.Core.Engine
                 return TickResult.RoundLost;
 
             return TickResult.Continue;
+        }
+
+        private static bool IsTeleportValid(GameState state, Agent agent, int tx, int ty)
+        {
+            if (!state.IsInBounds(tx, ty)) return false;
+            if (state.GetCell(tx, ty).IsWall) return false;
+            if (tx == agent.X && ty == agent.Y) return false;
+            if (Math.Max(Math.Abs(tx - agent.X), Math.Abs(ty - agent.Y)) > 2) return false;
+            foreach (var a in state.Agents)
+                if (a.X == tx && a.Y == ty) return false;
+            return true;
         }
 
         private void ConsumeOxygen(GameState state, Agent agent, int targetX, int targetY)
@@ -159,6 +197,14 @@ namespace Asfixia.Core.Engine
             agentB.OxygenConsumed += cost;
         }
 
+        private void ConsumeTeleport(GameState state, Agent agent, int targetX, int targetY)
+        {
+            var cell = state.GetCell(targetX, targetY);
+            if (cell.IsAlive) cell.Oxygen = 0;
+            state.GlobalOxygen -= TeleportCost;
+            agent.OxygenConsumed += TeleportCost;
+        }
+
         private void ApplyBounce(GameState state, Agent agent, Intention intention, HashSet<(int, int)> occupiedByStatic)
         {
             int dx = intention.TargetX - agent.X;
@@ -167,7 +213,8 @@ namespace Asfixia.Core.Engine
             int reboundY = agent.Y - dy;
 
             bool valid = state.IsInBounds(reboundX, reboundY)
-                         && !occupiedByStatic.Contains((reboundX, reboundY));
+                         && !occupiedByStatic.Contains((reboundX, reboundY))
+                         && !state.GetCell(reboundX, reboundY).IsWall;
 
             if (valid)
             {

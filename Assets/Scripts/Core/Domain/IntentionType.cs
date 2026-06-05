@@ -4,6 +4,7 @@ namespace Asfixia.Core.Domain
     {
         Wait,
         Move,
-        Feint
+        Feint,
+        Teleport
     }
 }

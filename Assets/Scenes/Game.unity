@@ -573,7 +573,7 @@ MonoBehaviour:
   cameraController: {fileID: 330585548}
   boardWidth: 11
   boardHeight: 11
-  initialOxygen: 100
+  initialOxygen: 120
   restartDelay: 5
 --- !u!4 &410755177
 Transform:

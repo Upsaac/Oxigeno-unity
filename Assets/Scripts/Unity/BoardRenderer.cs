@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 using Asfixia.Core.Domain;
 
 namespace Asfixia.Unity
@@ -9,9 +10,15 @@ namespace Asfixia.Unity
         public Material cellAliveMaterial;
         public Material cellBurntMaterial;
         public Material cellCenterMaterial;
+        public Material wallMaterial;
+        public Material reachableMaterial;
+        public Material reachableBurntMaterial;
+        public Material teleportMaterial;
 
         private GameObject[,] _cellObjects;
         private GameState _state;
+        private HashSet<(int, int)> _reachable = new();
+        private HashSet<(int, int)> _teleportTargets = new();
 
         public void Initialize(GameState state)
         {
@@ -23,13 +30,30 @@ namespace Asfixia.Unity
                 for (int y = 0; y < state.Height; y++)
                 {
                     var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    go.transform.localScale = new Vector3(0.9f, 0.1f, 0.9f);
+                    bool isWall = state.GetCell(x, y).IsWall;
+                    go.transform.localScale = isWall
+                        ? new Vector3(0.9f, 1.5f, 0.9f)
+                        : new Vector3(0.9f, 0.1f, 0.9f);
                     go.transform.position = GridHelper.GridToWorld(x, y);
                     go.transform.parent = transform;
-                    go.name = $"Cell_{x}_{y}";
+                    go.name = isWall ? $"Wall_{x}_{y}" : $"Cell_{x}_{y}";
                     _cellObjects[x, y] = go;
                 }
             }
+
+            Refresh();
+        }
+
+        public void SetHighlights(List<(int, int)> reachable, List<(int, int)> teleportTargets)
+        {
+            _reachable.Clear();
+            _teleportTargets.Clear();
+
+            if (reachable != null)
+                foreach (var c in reachable) _reachable.Add(c);
+
+            if (teleportTargets != null)
+                foreach (var c in teleportTargets) _teleportTargets.Add(c);
 
             Refresh();
         }
@@ -42,15 +66,35 @@ namespace Asfixia.Unity
             {
                 for (int y = 0; y < _state.Height; y++)
                 {
+                    var cell = _state.GetCell(x, y);
                     var renderer = _cellObjects[x, y].GetComponent<Renderer>();
-                    bool isCenter = x == _state.CenterX && y == _state.CenterY;
 
+                    if (cell.IsWall)
+                    {
+                        renderer.material = wallMaterial;
+                        continue;
+                    }
+
+                    bool isCenter = x == _state.CenterX && y == _state.CenterY;
                     if (isCenter)
+                    {
                         renderer.material = cellCenterMaterial;
-                    else if (_state.Grid[x, y].IsAlive)
-                        renderer.material = cellAliveMaterial;
-                    else
-                        renderer.material = cellBurntMaterial;
+                        continue;
+                    }
+
+                    if (_teleportTargets.Contains((x, y)))
+                    {
+                        renderer.material = teleportMaterial;
+                        continue;
+                    }
+
+                    if (_reachable.Contains((x, y)))
+                    {
+                        renderer.material = cell.IsAlive ? reachableMaterial : reachableBurntMaterial;
+                        continue;
+                    }
+
+                    renderer.material = cell.IsAlive ? cellAliveMaterial : cellBurntMaterial;
                 }
             }
         }

@@ -3,6 +3,7 @@ namespace Asfixia.Core.Domain
     public abstract class Agent
     {
         public int Id { get; }
+        public virtual AgentType Type => AgentType.Pawn;
         public int X { get; set; }
         public int Y { get; set; }
         public int OxygenConsumed { get; set; }

@@ -9,6 +9,9 @@ namespace Asfixia.Unity
         [Header("Materials")]
         public Material playerMaterial;
         public Material pawnMaterial;
+        public Material knightMaterial;
+        public Material bishopMaterial;
+        public Material queenMaterial;
 
         private Dictionary<int, GameObject> _agentObjects = new();
 
@@ -20,11 +23,16 @@ namespace Asfixia.Unity
                 go.transform.localScale = new Vector3(0.4f, 0.4f, 0.4f);
                 go.transform.position = GridHelper.GridToWorld(agent.X, agent.Y) + Vector3.up * 0.35f;
                 go.transform.parent = transform;
-                go.name = agent.Id == playerAgentId ? "Player" : $"Pawn_{agent.Id}";
+                go.name = agent.Type switch
+                {
+                    AgentType.Player => "Player",
+                    AgentType.Knight => $"Knight_{agent.Id}",
+                    AgentType.Bishop => $"Bishop_{agent.Id}",
+                    AgentType.Queen  => $"Queen_{agent.Id}",
+                    _                => $"Pawn_{agent.Id}"
+                };
 
-                var mat = agent.Id == playerAgentId ? playerMaterial : pawnMaterial;
-                go.GetComponent<Renderer>().material = mat;
-
+                go.GetComponent<Renderer>().material = SelectMaterial(agent);
                 _agentObjects[agent.Id] = go;
             }
         }
@@ -36,6 +44,18 @@ namespace Asfixia.Unity
                 if (_agentObjects.TryGetValue(agent.Id, out var go))
                     go.transform.position = GridHelper.GridToWorld(agent.X, agent.Y) + Vector3.up * 0.35f;
             }
+        }
+
+        private Material SelectMaterial(Agent agent)
+        {
+            return agent.Type switch
+            {
+                AgentType.Player => playerMaterial,
+                AgentType.Knight => knightMaterial,
+                AgentType.Bishop => bishopMaterial,
+                AgentType.Queen  => queenMaterial,
+                _                => pawnMaterial
+            };
         }
     }
 }
